@@ -1,7 +1,16 @@
+import os
+import subprocess
 import streamlit as st
 import threading
 import time
 from playwright.sync_api import sync_playwright
+
+# Streamlit Cloud server-la Chromium browser illana auto-install pannum
+@st.cache_resource
+def install_playwright_browser():
+    subprocess.run(["playwright", "install", "chromium"], check=False)
+
+install_playwright_browser()
 
 st.set_page_config(page_title="Mail Box Automator", page_icon="📧", layout="centered")
 
@@ -109,7 +118,7 @@ def run_automation(provider, email, password, mode, headless_mode):
             browser.close()
             add_log("Automation stopped.")
     except Exception as e:
-        add_log(f"Error: {str(e)[:80]}")
+        add_log(f"Error: {str(e)[:120]}")
     finally:
         state["is_running"] = False
 
@@ -125,8 +134,8 @@ with col2:
 email = st.text_input("Email ID", placeholder="example@yahoo.com")
 password = st.text_input("Password", type="password", placeholder="••••••••")
 
-# Local PC-la browser screen theriyanum na False, Streamlit Cloud-la run panna True
-headless_mode = st.checkbox("Run in Background (Headless Mode - Enable for Cloud)", value=False)
+# Cloud-la default-a True irukura maari vachiruken
+headless_mode = st.checkbox("Run in Background (Headless Mode - Enable for Cloud)", value=True)
 
 btn_col1, btn_col2 = st.columns(2)
 
