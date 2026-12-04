@@ -105,21 +105,18 @@ def run_automation(provider, email, password, mode, headless_mode):
             page.route("**/*", block_heavy_resources)
 
             if provider in ["Yahoo", "AOL"]:
-                # Direct Mail login URL use pandrom (login mudinjathum direct-a mail open aagum)
-                login_url = (
-                    "https://login.yahoo.com/?.src=ym&.done=https%3A%2F%2Fmail.yahoo.com%2F"
-                    if provider == "Yahoo"
-                    else "https://login.aol.com/?.src=ym&.done=https%3A%2F%2Fmail.aol.com%2F"
-                )
+                login_url = "https://login.yahoo.com/" if provider == "Yahoo" else "https://login.aol.com/"
+                mail_url = "https://mail.yahoo.com/" if provider == "Yahoo" else "https://mail.aol.com/"
                 
                 page.goto(login_url, wait_until="domcontentloaded", timeout=30000)
                 time.sleep(2)
                 safe_screenshot(page)
 
+                # Button click aiah Enter key hman a ni
                 email_box = page.locator('input[name="username"], input[id="login-username"]')
                 email_box.wait_for(timeout=15000)
                 email_box.fill(email)
-                page.locator('input[id="login-signin"], button[id="login-signin"]').click()
+                email_box.press("Enter")
                 add_log("Email entered, waiting for password screen...")
                 time.sleep(3)
                 safe_screenshot(page)
@@ -127,10 +124,9 @@ def run_automation(provider, email, password, mode, headless_mode):
                 pass_box = page.locator('input[name="password"], input[id="login-passwd"]')
                 pass_box.wait_for(timeout=15000)
                 pass_box.fill(password)
-                page.locator('button[id="login-signin"], button[name="verifyPassword"]').click()
+                pass_box.press("Enter")
                 
                 add_log("Password submitted! Waiting for session redirect...")
-                # Login page-la irunthu automatic-a redirect aagura varaikum wait pandrom
                 try:
                     page.wait_for_url(lambda url: "login." not in url, timeout=20000)
                 except Exception:
@@ -138,14 +134,14 @@ def run_automation(provider, email, password, mode, headless_mode):
                 time.sleep(4)
                 safe_screenshot(page)
 
-                # Innum home page-la iruntha, R pakkathula irukura Mail icon-a click pannum
+                # Home page-ah a awm chuan R bula Mail icon click emaw mail_url-ah kal tur
                 if "mail." not in page.url:
-                    add_log("Clicking Mail icon near profile...")
+                    add_log("Opening Mail Box...")
                     mail_icon = page.locator('a[id="ybarMailLink"], a[href*="mail.yahoo.com"], a[href*="mail.aol.com"]').first
                     if mail_icon.count() > 0:
                         mail_icon.click(force=True)
                     else:
-                        page.goto("https://mail.yahoo.com/" if provider == "Yahoo" else "https://mail.aol.com/")
+                        page.goto(mail_url, wait_until="domcontentloaded", timeout=30000)
 
             elif provider == "Outlook":
                 page.goto("https://login.live.com/", wait_until="domcontentloaded", timeout=30000)
