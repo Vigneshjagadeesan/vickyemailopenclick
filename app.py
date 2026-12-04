@@ -13,21 +13,30 @@ install_playwright_browser()
 
 st.set_page_config(page_title="Mail Box Automator", page_icon="📧", layout="centered")
 
-if "bot_state" not in st.session_state:
-    st.session_state.bot_state = {
+# Thread-safe shared state (persists across Streamlit reruns without crashing)
+@st.cache_resource
+def get_shared_state():
+    return {
         "is_running": False,
         "status": "Ready to start",
         "logs": [],
         "screenshot": None
     }
 
-state = st.session_state.bot_state
+state = get_shared_state()
 
 def add_log(msg):
     state["status"] = msg
     state["logs"].append(f"[{time.strftime('%H:%M:%S')}] {msg}")
     if len(state["logs"]) > 20:
         state["logs"].pop(0)
+
+def safe_screenshot(page):
+    try:
+        if not page.is_closed():
+            state["screenshot"] = page.screenshot(type="jpeg", quality=60)
+    except Exception:
+        pass
 
 def click_inside_mail(page, context, provider):
     try:
@@ -50,53 +59,58 @@ def click_inside_mail(page, context, provider):
         time.sleep(2)
 
 def run_automation(provider, email, password, mode, headless_mode):
+    browser = None
     try:
         with sync_playwright() as p:
-            add_log(f"Launching browser for {provider}...")
+            add_log(f"Launching lightweight browser for {provider}...")
+            # Cloud low-RAM crash-a thadukka mukkiyamaana arguments
             browser = p.chromium.launch(
                 headless=headless_mode,
-                args=["--disable-blink-features=AutomationControlled"]
+                args=[
+                    "--no-sandbox",
+                    "--disable-dev-shm-usage",
+                    "--disable-gpu",
+                    "--disable-extensions",
+                    "--disable-blink-features=AutomationControlled"
+                ]
             )
-            # Real desktop browser maari kaatta User-Agent set pandrom
             context = browser.new_context(
                 user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-                viewport={"width": 1280, "height": 720}
+                viewport={"width": 1024, "height": 600}
             )
             page = context.new_page()
 
             if provider in ["Yahoo", "AOL"]:
                 login_url = "https://login.yahoo.com/" if provider == "Yahoo" else "https://login.aol.com/"
-                page.goto(login_url, wait_until="domcontentloaded")
+                page.goto(login_url, wait_until="domcontentloaded", timeout=30000)
                 time.sleep(2)
-                state["screenshot"] = page.screenshot()
+                safe_screenshot(page)
 
-                # Email fill panni Enter press pandrom (button selector issue avoid panna)
                 email_box = page.locator('input[name="username"], input[id="login-username"]')
                 email_box.wait_for(timeout=15000)
                 email_box.fill(email)
                 email_box.press("Enter")
                 add_log("Email entered, waiting for password screen...")
-                time.sleep(3)
-                state["screenshot"] = page.screenshot()
+                time.sleep(4)
+                safe_screenshot(page)
 
-                # Password fill panni Enter press pandrom
                 pass_box = page.locator('input[name="password"], input[id="login-passwd"]')
                 pass_box.wait_for(timeout=15000)
                 pass_box.fill(password)
                 pass_box.press("Enter")
 
             elif provider == "Outlook":
-                page.goto("https://login.live.com/", wait_until="domcontentloaded")
+                page.goto("https://login.live.com/", wait_until="domcontentloaded", timeout=30000)
                 time.sleep(2)
-                state["screenshot"] = page.screenshot()
+                safe_screenshot(page)
 
                 email_box = page.locator('input[type="email"]')
                 email_box.wait_for(timeout=15000)
                 email_box.fill(email)
                 email_box.press("Enter")
                 add_log("Email entered, waiting for password screen...")
-                time.sleep(3)
-                state["screenshot"] = page.screenshot()
+                time.sleep(4)
+                safe_screenshot(page)
 
                 pass_box = page.locator('input[type="password"]')
                 pass_box.wait_for(timeout=15000)
@@ -110,7 +124,7 @@ def run_automation(provider, email, password, mode, headless_mode):
 
             add_log("Login submitted! Waiting for inbox...")
             time.sleep(6)
-            state["screenshot"] = page.screenshot()
+            safe_screenshot(page)
 
             mail_count = 0
             while state["is_running"]:
@@ -128,24 +142,21 @@ def run_automation(provider, email, password, mode, headless_mode):
                     mail_count += 1
                     add_log(f"Opened mail #{mail_count} ({mode})")
                     time.sleep(2.5)
-                    state["screenshot"] = page.screenshot()
+                    safe_screenshot(page)
 
                     if mode == "Open & Click" and state["is_running"]:
                         click_inside_mail(page, context, provider)
                         time.sleep(1.5)
                 else:
                     add_log("No mails found yet or all processed. Waiting...")
-                    state["screenshot"] = page.screenshot()
+                    safe_screenshot(page)
                     time.sleep(3)
 
-            browser.close()
+            if browser:
+                browser.close()
             add_log("Automation stopped.")
     except Exception as e:
         add_log(f"Error: {str(e)[:150]}")
-        try:
-            state["screenshot"] = page.screenshot()
-        except Exception:
-            pass
     finally:
         state["is_running"] = False
 
@@ -194,7 +205,6 @@ st.subheader(f"Status: {state['status']}")
 if state["logs"]:
     st.code("\n".join(state["logs"]), language="text")
 
-# Cloud browser screen-la enna nadakkuthu nu live screenshot kaattum
 if state["screenshot"]:
     st.image(state["screenshot"], caption="Live Browser View", use_container_width=True)
 
