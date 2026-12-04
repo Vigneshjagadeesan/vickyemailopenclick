@@ -33,21 +33,39 @@ def add_log(msg):
 def safe_screenshot(page):
     try:
         if not page.is_closed():
-            state["screenshot"] = page.screenshot(type="jpeg", quality=50)
+            state["screenshot"] = page.screenshot(type="jpeg", quality=60)
     except Exception:
         pass
 
 def block_heavy_resources(route):
-    # RAM save panna images, media, fonts ellam block pandrom
-    if route.request.resource_type in ["image", "media", "font"]:
+    # Images & video mattum block pandrom (CSS/Fonts allow panna layout proper-a varum)
+    if route.request.resource_type in ["image", "media"]:
         route.abort()
     else:
         route.continue_()
 
+def get_mail_locator(page, provider):
+    if provider in ["Yahoo", "AOL"]:
+        # Standard Desktop Mail, Compact Mail, & Basic HTML Mail ellathukkum work aagum
+        selectors = [
+            'a[data-test-id="message-list-item"]',
+            'li[data-test-id="message-list-item"]',
+            'div[data-test-id="virtual-list"] a[role="article"]',
+            'table[role="grid"] tr[role="row"]',
+            'div[role="main"] a[href*="/d/folders/"]'
+        ]
+        for sel in selectors:
+            loc = page.locator(sel)
+            if loc.count() > 0:
+                return loc
+        return page.locator('a[data-test-id="message-list-item"]')
+    else:
+        return page.locator('div[role="option"], div[data-convid]')
+
 def click_inside_mail(page, context, provider):
     try:
         if provider in ["Yahoo", "AOL"]:
-            links = page.locator('div[data-test-id="message-view-body-content"] a[href^="http"]')
+            links = page.locator('div[data-test-id="message-view-body-content"] a[href^="http"], div[role="main"] a[href^="http"]')
         else:
             links = page.locator('div[role="document"] a[href^="http"]')
 
@@ -68,7 +86,7 @@ def run_automation(provider, email, password, mode, headless_mode):
     browser = None
     try:
         with sync_playwright() as p:
-            add_log(f"Launching ultra-light browser for {provider}...")
+            add_log(f"Launching desktop browser for {provider}...")
             browser = p.chromium.launch(
                 headless=headless_mode,
                 args=[
@@ -81,17 +99,17 @@ def run_automation(provider, email, password, mode, headless_mode):
                     "--disable-blink-features=AutomationControlled"
                 ]
             )
+            # Full Desktop screen size set panna mobile view-ku pogama full inbox kaattum
             context = browser.new_context(
                 user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-                viewport={"width": 1024, "height": 600}
+                viewport={"width": 1366, "height": 768}
             )
             page = context.new_page()
-            # Heavy images/ads block panni memory crash-a thadukkum
             page.route("**/*", block_heavy_resources)
 
             if provider in ["Yahoo", "AOL"]:
                 login_url = "https://login.yahoo.com/" if provider == "Yahoo" else "https://login.aol.com/"
-                mail_url = "https://mail.yahoo.com/" if provider == "Yahoo" else "https://mail.aol.com/"
+                mail_url = "https://mail.yahoo.com/d/folders/1" if provider == "Yahoo" else "https://mail.aol.com/d/folders/1"
                 
                 page.goto(login_url, wait_until="domcontentloaded", timeout=30000)
                 time.sleep(2)
@@ -110,7 +128,7 @@ def run_automation(provider, email, password, mode, headless_mode):
                 pass_box.fill(password)
                 pass_box.press("Enter")
                 
-                add_log("Login submitted! Opening Mail Box...")
+                add_log("Login submitted! Opening Inbox directly...")
                 time.sleep(5)
                 page.goto(mail_url, wait_until="domcontentloaded", timeout=30000)
 
@@ -137,39 +155,41 @@ def run_automation(provider, email, password, mode, headless_mode):
                 except Exception:
                     pass
                 
-                add_log("Login submitted! Opening Outlook Mail Box...")
+                add_log("Login submitted! Opening Outlook Inbox...")
                 time.sleep(4)
                 page.goto("https://outlook.live.com/mail/0/", wait_until="domcontentloaded", timeout=30000)
 
-            add_log("Waiting for inbox messages to load...")
-            time.sleep(6)
+            add_log("Waiting 8s for inbox messages to render...")
+            time.sleep(8)
             safe_screenshot(page)
 
             mail_count = 0
             while state["is_running"]:
-                if provider in ["Yahoo", "AOL"]:
-                    mails = page.locator('a[data-test-id="message-list-item"]')
-                else:
-                    mails = page.locator('div[role="option"]')
-
+                mails = get_mail_locator(page, provider)
                 total = mails.count()
+
                 if total > 0 and mail_count < total:
                     if not state["is_running"]:
                         break
 
-                    mails.nth(mail_count).click()
+                    add_log(f"Found {total} mails. Opening mail #{mail_count + 1}...")
+                    mails.nth(mail_count).click(force=True)
                     mail_count += 1
-                    add_log(f"Opened mail #{mail_count} ({mode})")
-                    time.sleep(2.5)
+                    time.sleep(3)
                     safe_screenshot(page)
 
                     if mode == "Open & Click" and state["is_running"]:
                         click_inside_mail(page, context, provider)
                         time.sleep(1.5)
+
+                    # Mobile/Single-pane view-la iruntha back button or inbox URL-ku thirumba pogum
+                    if get_mail_locator(page, provider).count() == 0:
+                        page.go_back(wait_until="domcontentloaded")
+                        time.sleep(2)
                 else:
-                    add_log("Waiting for mails or all visible mails done...")
+                    add_log(f"Scanning inbox (Current URL: {page.url[:35]}...)")
                     safe_screenshot(page)
-                    time.sleep(3)
+                    time.sleep(4)
 
             if browser:
                 browser.close()
