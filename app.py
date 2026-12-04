@@ -38,7 +38,6 @@ def safe_screenshot(page):
         pass
 
 def block_heavy_resources(route):
-    # Images & video mattum block pandrom (CSS/Fonts allow panna layout proper-a varum)
     if route.request.resource_type in ["image", "media"]:
         route.abort()
     else:
@@ -46,7 +45,6 @@ def block_heavy_resources(route):
 
 def get_mail_locator(page, provider):
     if provider in ["Yahoo", "AOL"]:
-        # Standard Desktop Mail, Compact Mail, & Basic HTML Mail ellathukkum work aagum
         selectors = [
             'a[data-test-id="message-list-item"]',
             'li[data-test-id="message-list-item"]',
@@ -99,7 +97,6 @@ def run_automation(provider, email, password, mode, headless_mode):
                     "--disable-blink-features=AutomationControlled"
                 ]
             )
-            # Full Desktop screen size set panna mobile view-ku pogama full inbox kaattum
             context = browser.new_context(
                 user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
                 viewport={"width": 1366, "height": 768}
@@ -108,8 +105,12 @@ def run_automation(provider, email, password, mode, headless_mode):
             page.route("**/*", block_heavy_resources)
 
             if provider in ["Yahoo", "AOL"]:
-                login_url = "https://login.yahoo.com/" if provider == "Yahoo" else "https://login.aol.com/"
-                mail_url = "https://mail.yahoo.com/d/folders/1" if provider == "Yahoo" else "https://mail.aol.com/d/folders/1"
+                # Direct Mail login URL use pandrom (login mudinjathum direct-a mail open aagum)
+                login_url = (
+                    "https://login.yahoo.com/?.src=ym&.done=https%3A%2F%2Fmail.yahoo.com%2F"
+                    if provider == "Yahoo"
+                    else "https://login.aol.com/?.src=ym&.done=https%3A%2F%2Fmail.aol.com%2F"
+                )
                 
                 page.goto(login_url, wait_until="domcontentloaded", timeout=30000)
                 time.sleep(2)
@@ -118,7 +119,7 @@ def run_automation(provider, email, password, mode, headless_mode):
                 email_box = page.locator('input[name="username"], input[id="login-username"]')
                 email_box.wait_for(timeout=15000)
                 email_box.fill(email)
-                email_box.press("Enter")
+                page.locator('input[id="login-signin"], button[id="login-signin"]').click()
                 add_log("Email entered, waiting for password screen...")
                 time.sleep(3)
                 safe_screenshot(page)
@@ -126,11 +127,25 @@ def run_automation(provider, email, password, mode, headless_mode):
                 pass_box = page.locator('input[name="password"], input[id="login-passwd"]')
                 pass_box.wait_for(timeout=15000)
                 pass_box.fill(password)
-                pass_box.press("Enter")
+                page.locator('button[id="login-signin"], button[name="verifyPassword"]').click()
                 
-                add_log("Login submitted! Opening Inbox directly...")
-                time.sleep(5)
-                page.goto(mail_url, wait_until="domcontentloaded", timeout=30000)
+                add_log("Password submitted! Waiting for session redirect...")
+                # Login page-la irunthu automatic-a redirect aagura varaikum wait pandrom
+                try:
+                    page.wait_for_url(lambda url: "login." not in url, timeout=20000)
+                except Exception:
+                    pass
+                time.sleep(4)
+                safe_screenshot(page)
+
+                # Innum home page-la iruntha, R pakkathula irukura Mail icon-a click pannum
+                if "mail." not in page.url:
+                    add_log("Clicking Mail icon near profile...")
+                    mail_icon = page.locator('a[id="ybarMailLink"], a[href*="mail.yahoo.com"], a[href*="mail.aol.com"]').first
+                    if mail_icon.count() > 0:
+                        mail_icon.click(force=True)
+                    else:
+                        page.goto("https://mail.yahoo.com/" if provider == "Yahoo" else "https://mail.aol.com/")
 
             elif provider == "Outlook":
                 page.goto("https://login.live.com/", wait_until="domcontentloaded", timeout=30000)
@@ -149,7 +164,7 @@ def run_automation(provider, email, password, mode, headless_mode):
                 pass_box.wait_for(timeout=15000)
                 pass_box.fill(password)
                 pass_box.press("Enter")
-                time.sleep(2)
+                time.sleep(3)
                 try:
                     page.locator('input[id="idBtn_Back"], button[id="declineButton"]').click(timeout=5000)
                 except Exception:
@@ -182,12 +197,11 @@ def run_automation(provider, email, password, mode, headless_mode):
                         click_inside_mail(page, context, provider)
                         time.sleep(1.5)
 
-                    # Mobile/Single-pane view-la iruntha back button or inbox URL-ku thirumba pogum
                     if get_mail_locator(page, provider).count() == 0:
                         page.go_back(wait_until="domcontentloaded")
                         time.sleep(2)
                 else:
-                    add_log(f"Scanning inbox (Current URL: {page.url[:35]}...)")
+                    add_log(f"Scanning inbox (Current URL: {page.url[:38]}...)")
                     safe_screenshot(page)
                     time.sleep(4)
 
