@@ -13,7 +13,6 @@ install_playwright_browser()
 
 st.set_page_config(page_title="Mail Box Automator", page_icon="📧", layout="centered")
 
-# Thread-safe shared state (persists across Streamlit reruns without crashing)
 @st.cache_resource
 def get_shared_state():
     return {
@@ -63,7 +62,6 @@ def run_automation(provider, email, password, mode, headless_mode):
     try:
         with sync_playwright() as p:
             add_log(f"Launching lightweight browser for {provider}...")
-            # Cloud low-RAM crash-a thadukka mukkiyamaana arguments
             browser = p.chromium.launch(
                 headless=headless_mode,
                 args=[
@@ -76,12 +74,14 @@ def run_automation(provider, email, password, mode, headless_mode):
             )
             context = browser.new_context(
                 user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-                viewport={"width": 1024, "height": 600}
+                viewport={"width": 1280, "height": 720}
             )
             page = context.new_page()
 
             if provider in ["Yahoo", "AOL"]:
                 login_url = "https://login.yahoo.com/" if provider == "Yahoo" else "https://login.aol.com/"
+                mail_url = "https://mail.yahoo.com/" if provider == "Yahoo" else "https://mail.aol.com/"
+                
                 page.goto(login_url, wait_until="domcontentloaded", timeout=30000)
                 time.sleep(2)
                 safe_screenshot(page)
@@ -91,13 +91,18 @@ def run_automation(provider, email, password, mode, headless_mode):
                 email_box.fill(email)
                 email_box.press("Enter")
                 add_log("Email entered, waiting for password screen...")
-                time.sleep(4)
+                time.sleep(3)
                 safe_screenshot(page)
 
                 pass_box = page.locator('input[name="password"], input[id="login-passwd"]')
                 pass_box.wait_for(timeout=15000)
                 pass_box.fill(password)
                 pass_box.press("Enter")
+                
+                add_log("Login submitted! Opening Mail Box...")
+                time.sleep(5)
+                # Direct-a Mail Box URL-ku pogum (R pakkathula irukura Mail icon click pandra same action)
+                page.goto(mail_url, wait_until="domcontentloaded", timeout=30000)
 
             elif provider == "Outlook":
                 page.goto("https://login.live.com/", wait_until="domcontentloaded", timeout=30000)
@@ -109,7 +114,7 @@ def run_automation(provider, email, password, mode, headless_mode):
                 email_box.fill(email)
                 email_box.press("Enter")
                 add_log("Email entered, waiting for password screen...")
-                time.sleep(4)
+                time.sleep(3)
                 safe_screenshot(page)
 
                 pass_box = page.locator('input[type="password"]')
@@ -121,8 +126,12 @@ def run_automation(provider, email, password, mode, headless_mode):
                     page.locator('input[id="idBtn_Back"], button[id="declineButton"]').click(timeout=5000)
                 except Exception:
                     pass
+                
+                add_log("Login submitted! Opening Outlook Mail Box...")
+                time.sleep(4)
+                page.goto("https://outlook.live.com/mail/0/", wait_until="domcontentloaded", timeout=30000)
 
-            add_log("Login submitted! Waiting for inbox...")
+            add_log("Waiting for inbox messages to load...")
             time.sleep(6)
             safe_screenshot(page)
 
@@ -148,7 +157,7 @@ def run_automation(provider, email, password, mode, headless_mode):
                         click_inside_mail(page, context, provider)
                         time.sleep(1.5)
                 else:
-                    add_log("No mails found yet or all processed. Waiting...")
+                    add_log("Waiting for mails or all visible mails done...")
                     safe_screenshot(page)
                     time.sleep(3)
 
