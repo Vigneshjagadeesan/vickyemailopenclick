@@ -5,7 +5,6 @@ import threading
 import time
 from playwright.sync_api import sync_playwright
 
-# Streamlit Cloud server-la Chromium browser illana auto-install pannum
 @st.cache_resource
 def install_playwright_browser():
     subprocess.run(["playwright", "install", "chromium"], check=False)
@@ -14,12 +13,12 @@ install_playwright_browser()
 
 st.set_page_config(page_title="Mail Box Automator", page_icon="📧", layout="centered")
 
-# Shared state across threads
 if "bot_state" not in st.session_state:
     st.session_state.bot_state = {
         "is_running": False,
         "status": "Ready to start",
-        "logs": []
+        "logs": [],
+        "screenshot": None
     }
 
 state = st.session_state.bot_state
@@ -54,42 +53,64 @@ def run_automation(provider, email, password, mode, headless_mode):
     try:
         with sync_playwright() as p:
             add_log(f"Launching browser for {provider}...")
-            browser = p.chromium.launch(headless=headless_mode)
-            context = browser.new_context()
+            browser = p.chromium.launch(
+                headless=headless_mode,
+                args=["--disable-blink-features=AutomationControlled"]
+            )
+            # Real desktop browser maari kaatta User-Agent set pandrom
+            context = browser.new_context(
+                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                viewport={"width": 1280, "height": 720}
+            )
             page = context.new_page()
 
-            # Login Flow
-            if provider == "Yahoo":
-                page.goto("https://login.yahoo.com/")
-                page.fill('input[name="username"]', email)
-                page.click('input[name="signin"]')
-                page.wait_for_selector('input[name="password"]', timeout=15000)
-                page.fill('input[name="password"]', password)
-                page.click('button[name="verifyPassword"]')
+            if provider in ["Yahoo", "AOL"]:
+                login_url = "https://login.yahoo.com/" if provider == "Yahoo" else "https://login.aol.com/"
+                page.goto(login_url, wait_until="domcontentloaded")
+                time.sleep(2)
+                state["screenshot"] = page.screenshot()
 
-            elif provider == "AOL":
-                page.goto("https://login.aol.com/")
-                page.fill('input[name="username"]', email)
-                page.click('input[name="signin"]')
-                page.wait_for_selector('input[name="password"]', timeout=15000)
-                page.fill('input[name="password"]', password)
-                page.click('button[name="verifyPassword"]')
+                # Email fill panni Enter press pandrom (button selector issue avoid panna)
+                email_box = page.locator('input[name="username"], input[id="login-username"]')
+                email_box.wait_for(timeout=15000)
+                email_box.fill(email)
+                email_box.press("Enter")
+                add_log("Email entered, waiting for password screen...")
+                time.sleep(3)
+                state["screenshot"] = page.screenshot()
+
+                # Password fill panni Enter press pandrom
+                pass_box = page.locator('input[name="password"], input[id="login-passwd"]')
+                pass_box.wait_for(timeout=15000)
+                pass_box.fill(password)
+                pass_box.press("Enter")
 
             elif provider == "Outlook":
-                page.goto("https://login.live.com/")
-                page.fill('input[type="email"]', email)
-                page.click('input[type="submit"]')
-                page.wait_for_selector('input[type="password"]', timeout=15000)
-                page.fill('input[type="password"]', password)
-                page.click('input[type="submit"]')
+                page.goto("https://login.live.com/", wait_until="domcontentloaded")
+                time.sleep(2)
+                state["screenshot"] = page.screenshot()
+
+                email_box = page.locator('input[type="email"]')
+                email_box.wait_for(timeout=15000)
+                email_box.fill(email)
+                email_box.press("Enter")
+                add_log("Email entered, waiting for password screen...")
+                time.sleep(3)
+                state["screenshot"] = page.screenshot()
+
+                pass_box = page.locator('input[type="password"]')
+                pass_box.wait_for(timeout=15000)
+                pass_box.fill(password)
+                pass_box.press("Enter")
+                time.sleep(2)
                 try:
-                    page.wait_for_selector('input[id="idBtn_Back"]', timeout=5000)
-                    page.click('input[id="idBtn_Back"]')
-                except:
+                    page.locator('input[id="idBtn_Back"], button[id="declineButton"]').click(timeout=5000)
+                except Exception:
                     pass
 
-            add_log("Logged in! Waiting for inbox to load...")
-            time.sleep(5)
+            add_log("Login submitted! Waiting for inbox...")
+            time.sleep(6)
+            state["screenshot"] = page.screenshot()
 
             mail_count = 0
             while state["is_running"]:
@@ -107,18 +128,24 @@ def run_automation(provider, email, password, mode, headless_mode):
                     mail_count += 1
                     add_log(f"Opened mail #{mail_count} ({mode})")
                     time.sleep(2.5)
+                    state["screenshot"] = page.screenshot()
 
                     if mode == "Open & Click" and state["is_running"]:
                         click_inside_mail(page, context, provider)
                         time.sleep(1.5)
                 else:
-                    add_log("All visible mails processed. Waiting...")
+                    add_log("No mails found yet or all processed. Waiting...")
+                    state["screenshot"] = page.screenshot()
                     time.sleep(3)
 
             browser.close()
             add_log("Automation stopped.")
     except Exception as e:
-        add_log(f"Error: {str(e)[:120]}")
+        add_log(f"Error: {str(e)[:150]}")
+        try:
+            state["screenshot"] = page.screenshot()
+        except Exception:
+            pass
     finally:
         state["is_running"] = False
 
@@ -134,7 +161,6 @@ with col2:
 email = st.text_input("Email ID", placeholder="example@yahoo.com")
 password = st.text_input("Password", type="password", placeholder="••••••••")
 
-# Cloud-la default-a True irukura maari vachiruken
 headless_mode = st.checkbox("Run in Background (Headless Mode - Enable for Cloud)", value=True)
 
 btn_col1, btn_col2 = st.columns(2)
@@ -146,6 +172,7 @@ with btn_col1:
         else:
             state["is_running"] = True
             state["logs"] = []
+            state["screenshot"] = None
             add_log("Starting automation...")
             t = threading.Thread(
                 target=run_automation,
@@ -164,11 +191,13 @@ with btn_col2:
 st.divider()
 st.subheader(f"Status: {state['status']}")
 
-# Live logs display
 if state["logs"]:
     st.code("\n".join(state["logs"]), language="text")
 
-# Auto-refresh UI every 2 seconds while running
+# Cloud browser screen-la enna nadakkuthu nu live screenshot kaattum
+if state["screenshot"]:
+    st.image(state["screenshot"], caption="Live Browser View", use_container_width=True)
+
 if state["is_running"]:
     time.sleep(2)
     st.rerun()
