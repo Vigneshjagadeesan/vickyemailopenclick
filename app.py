@@ -33,9 +33,16 @@ def add_log(msg):
 def safe_screenshot(page):
     try:
         if not page.is_closed():
-            state["screenshot"] = page.screenshot(type="jpeg", quality=60)
+            state["screenshot"] = page.screenshot(type="jpeg", quality=50)
     except Exception:
         pass
+
+def block_heavy_resources(route):
+    # RAM save panna images, media, fonts ellam block pandrom
+    if route.request.resource_type in ["image", "media", "font"]:
+        route.abort()
+    else:
+        route.continue_()
 
 def click_inside_mail(page, context, provider):
     try:
@@ -61,7 +68,7 @@ def run_automation(provider, email, password, mode, headless_mode):
     browser = None
     try:
         with sync_playwright() as p:
-            add_log(f"Launching lightweight browser for {provider}...")
+            add_log(f"Launching ultra-light browser for {provider}...")
             browser = p.chromium.launch(
                 headless=headless_mode,
                 args=[
@@ -69,14 +76,18 @@ def run_automation(provider, email, password, mode, headless_mode):
                     "--disable-dev-shm-usage",
                     "--disable-gpu",
                     "--disable-extensions",
+                    "--single-process",
+                    "--no-zygote",
                     "--disable-blink-features=AutomationControlled"
                 ]
             )
             context = browser.new_context(
                 user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-                viewport={"width": 1280, "height": 720}
+                viewport={"width": 1024, "height": 600}
             )
             page = context.new_page()
+            # Heavy images/ads block panni memory crash-a thadukkum
+            page.route("**/*", block_heavy_resources)
 
             if provider in ["Yahoo", "AOL"]:
                 login_url = "https://login.yahoo.com/" if provider == "Yahoo" else "https://login.aol.com/"
@@ -101,7 +112,6 @@ def run_automation(provider, email, password, mode, headless_mode):
                 
                 add_log("Login submitted! Opening Mail Box...")
                 time.sleep(5)
-                # Direct-a Mail Box URL-ku pogum (R pakkathula irukura Mail icon click pandra same action)
                 page.goto(mail_url, wait_until="domcontentloaded", timeout=30000)
 
             elif provider == "Outlook":
